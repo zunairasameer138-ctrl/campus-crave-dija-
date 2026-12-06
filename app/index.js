@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { FlatList, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { colors, fonts, MAX_WIDTH } from '../constants/theme';
-import { CATEGORIES, MENU } from '../data/menu';
 import { CAFE } from '../data/cafeInfo';
+import { fetchMenuData } from '../lib/supabase';
 import { loadCart, loadFavorites, saveCart, saveFavorites } from '../utils/storage';
 import NavBar from '../components/NavBar';
 import Hero from '../components/Hero';
@@ -20,6 +20,10 @@ import ConnectionBanner from '../components/ConnectionBanner';
 
 export default function HomeScreen() {
   // ---------- state ----------
+  const [menu, setMenu] = useState([]);
+  const [categories, setCategories] = useState([]);
+  const [menuLoading, setMenuLoading] = useState(true);
+  const [menuError, setMenuError] = useState('');
   const [count, setCount] = useState(0);          // total number of items in the order
   const [total, setTotal] = useState(0);          // total price in Rs.
   const [quantities, setQuantities] = useState({}); // { itemId: quantity }
@@ -41,16 +45,48 @@ export default function HomeScreen() {
   // 1 column on phones, 2 on tablets, 3 on desktop
   const numColumns = width >= 1000 ? 3 : width >= 600 ? 2 : 1;
 
-  // ---------- load saved favourites and saved cart once ----------
+  // ---------- load menu data from Supabase ----------
   useEffect(() => {
-    loadFavorites().then(setFavorites);
+    let cancelled = false;
+
+    async function loadMenu() {
+      try {
+        const result = await fetchMenuData();
+        if (cancelled) return;
+        setCategories(result.categories);
+        setMenu(result.menu);
+      } catch (error) {
+        if (!cancelled) {
+          setMenuError(error instanceof Error ? error.message : String(error));
+        }
+      } finally {
+        if (!cancelled) setMenuLoading(false);
+      }
+    }
+
+    loadMenu();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // ---------- load saved favourites and cart after the menu is available ----------
+  useEffect(() => {
+    if (menuLoading || menuError) return undefined;
+
+    let cancelled = false;
+    loadFavorites().then((saved) => {
+      if (!cancelled) {
+        setFavorites(saved.filter((id) => menu.some((item) => item.id === id)));
+      }
+    });
 
     loadCart().then((saved) => {
       // rebuild count and total from the saved quantities (only items that still exist)
       let savedCount = 0;
       let savedTotal = 0;
       const clean = {};
-      MENU.forEach((item) => {
+      menu.forEach((item) => {
         const qty = saved[item.id];
         if (qty > 0) {
           clean[item.id] = qty;
@@ -58,12 +94,17 @@ export default function HomeScreen() {
           savedTotal += qty * item.price;
         }
       });
+      if (cancelled) return;
       setQuantities(clean);
       setCount(savedCount);
       setTotal(savedTotal);
       setCartLoaded(true);
     });
-  }, []);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [menu, menuLoading, menuError]);
 
   // ---------- save the cart on the device after every change ----------
   useEffect(() => {
@@ -71,7 +112,7 @@ export default function HomeScreen() {
   }, [quantities, cartLoaded]);
 
   // ---------- which cards to show ----------
-  const visibleItems = MENU.filter((item) => {
+  const visibleItems = menu.filter((item) => {
     const matchesSearch = item.name.toLowerCase().includes(search.trim().toLowerCase());
     let matchesCategory = true;
     if (category === 'Favorites') matchesCategory = favorites.includes(item.id);
@@ -80,7 +121,7 @@ export default function HomeScreen() {
   });
 
   // lines for the order summary
-  const orderLines = MENU.filter((item) => quantities[item.id]).map((item) => ({
+  const orderLines = menu.filter((item) => quantities[item.id]).map((item) => ({
     id: item.id,
     name: item.name,
     price: item.price,
@@ -107,11 +148,12 @@ export default function HomeScreen() {
   }
 
   function handleIncrease(id) {
-    addOne(MENU.find((item) => item.id === id));
+    const item = menu.find((menuItem) => menuItem.id === id);
+    if (item) addOne(item);
   }
 
   function handleDecrease(id) {
-    const item = MENU.find((menuItem) => menuItem.id === id);
+    const item = menu.find((menuItem) => menuItem.id === id);
     const current = quantities[id] || 0;
     if (current === 0) return; // never go below zero
 
@@ -174,16 +216,17 @@ export default function HomeScreen() {
         />
       </View>
 
-      <FeaturedItem item={MENU.find((item) => item.featured)} onAdd={handleAdd} />
+      <FeaturedItem item={menu.find((item) => item.featured)} onAdd={handleAdd} />
 
       <View style={styles.menuHeader}>
         <Text style={styles.cafeName}>{CAFE.name.toUpperCase()} MENU</Text>
-        {/* Assignment Q1: the count comes from the length of the array */}
         <Text style={styles.count}>
-          {MENU.length} {MENU.length === 1 ? 'item' : 'items'} on the menu
+          {menuLoading
+            ? 'Loading menu...'
+            : `${menu.length} ${menu.length === 1 ? 'item' : 'items'} on the menu`}
         </Text>
         <SearchBar value={search} onChangeText={setSearch} onClear={handleClearSearch} />
-        <CategoryFilter categories={CATEGORIES} selected={category} onSelect={setCategory} />
+        <CategoryFilter categories={categories} selected={category} onSelect={setCategory} />
       </View>
     </View>
   );
@@ -233,7 +276,11 @@ export default function HomeScreen() {
           </View>
         )}
         ListHeaderComponent={header}
-        ListEmptyComponent={<Text style={styles.empty}>No items found</Text>}
+        ListEmptyComponent={
+          <Text style={styles.empty}>
+            {menuError ? `Unable to load menu: ${menuError}` : menuLoading ? 'Loading menu...' : 'No items found'}
+          </Text>
+        }
         ListFooterComponent={footer}
         contentContainerStyle={[styles.content, { paddingHorizontal: sidePad }]}
       />
@@ -241,7 +288,7 @@ export default function HomeScreen() {
       <Toast message={message} />
       <SurpriseModal
         visible={surpriseOpen}
-        menu={MENU}
+        menu={menu}
         onAdd={handleAdd}
         onClose={handleSurpriseClose}
       />

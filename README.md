@@ -9,6 +9,14 @@ npm install
 npx expo start      # press "w" for web
 ```
 
+## Supabase menu configuration
+The menu and categories load from the existing Supabase `menu_items` and `categories` tables.
+Copy `.env.example` to `.env.local` and set `EXPO_PUBLIC_SUPABASE_URL` to the project URL
+(without `/rest/v1`) and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` to the publishable key.
+`.env.local` is ignored by Git. Supabase publishable keys are intended for client apps and
+are included in web bundles; never use a service-role key in the app, and keep read access
+restricted with Supabase Row Level Security policies.
+
 ## Build the website
 ```bash
 npm run build:web   # output in /dist (deploy to Vercel or Netlify)

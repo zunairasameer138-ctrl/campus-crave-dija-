@@ -11,8 +11,9 @@
 | `expo-video` | Plays the hero video (muted, looping). |
 | `@react-native-async-storage/async-storage` | Saves favourites and the cart on the device (browser: localStorage). |
 | `@react-native-community/netinfo` | Tells us if the phone/browser is online (connection strip). |
+| `@supabase/supabase-js` | Fetches categories and available menu items from Supabase. |
 
-No Redux, no UI library, no backend. Plain `useState`.
+No Redux or UI library. The menu is remote; the cart and favourites remain local. Plain `useState`.
 
 ## 2. Folder structure (directory tree)
 ```
@@ -36,8 +37,10 @@ campus-cafe/
 │   ├── Toast.js              "Added ..." message
 │   └── Footer.js             cafe info strip
 ├── data/
-│   ├── menu.js               the 5 menu items + categories
+│   ├── menu.js               static image mappings and local descriptions by menu slug
 │   └── cafeInfo.js           name, hours, contact (placeholders!)
+├── lib/
+│   └── supabase.js           Supabase client and menu/category queries
 ├── constants/theme.js        colours, fonts, max width (the ONE theme file)
 ├── utils/
 │   ├── format.js             formatPrice(350) -> "Rs. 350"
@@ -54,7 +57,7 @@ index.js (HomeScreen) - holds ALL the state
  ├─ ConnectionBanner
  ├─ NavBar
  ├─ FlatList
- │    ├─ header : Hero + FeaturedItem + title + "5 items on the menu" + SearchBar + CategoryFilter
+ │    ├─ header : Hero + FeaturedItem + menu count + SearchBar + CategoryFilter
  │    ├─ rows   : MenuCard x N        (or "No items found")
  │    └─ footer : OrderSummary + Footer
  ├─ Toast
@@ -64,6 +67,10 @@ index.js (HomeScreen) - holds ALL the state
 ## 4. State (all in `app/index.js`)
 | State | Type | Meaning |
 |---|---|---|
+| `menu` | array | Available products fetched from Supabase and paired with local images |
+| `categories` | array | Category names fetched from Supabase |
+| `menuLoading` | boolean | Whether the initial remote menu request is pending |
+| `menuError` | string | Error shown if the remote menu cannot be loaded |
 | `count` | number | items in the order (shown as "Items: N") |
 | `total` | number | price in Rs. (shown as "Total: Rs. N") |
 | `quantities` | object `{id: qty}` | how many of each item (needed for + / - and subtotals); saved on the device |
@@ -78,7 +85,9 @@ index.js (HomeScreen) - holds ALL the state
 
 ## 5. Data flow (props go down, handlers go up)
 ```
-data/menu.js --> index.js --filter by search+category--> FlatList --> MenuCard
+Supabase categories/menu_items --> lib/supabase.js --> index.js
+data/menu.js --static local images/details by slug------^
+index.js --filter by search+category--> FlatList --> MenuCard
 MenuCard tap     --onPress-->  handleAdd(item)  --> count, total, quantities change
 OrderSummary +/- --onIncrease/onDecrease--> handleIncrease / handleDecrease
 OrderSummary btn --onClear--> handleClear --> everything back to 0
@@ -105,7 +114,8 @@ Heart tap        --onToggleFavorite--> handleToggleFavorite --> state + AsyncSto
 | One FlatList for the whole home page | Avoids a FlatList inside a ScrollView (React Native warns about it) and keeps "Items / Total below the list" |
 | `count` and `total` kept as state | The assignment asks for it literally (see recommendation 1 in DOCUMENTATION.md) |
 | Favourites in AsyncStorage | Small, local, works offline (Part B answer b) |
-| Menu in `data/menu.js` | Simple; Part B explains how it would move to a database |
+| Menu and categories in Supabase | Menu changes can be shared without shipping a new app build |
+| Images remain local in `data/menu.js` | Stable bundled assets mapped by the Supabase menu slug |
 | Theme in one file (`constants/theme.js`) | Change a colour once, whole site changes. v1.2 style = dark hero + cream poster page |
 | Hero is full width using a negative margin in `index.js` | The page content is limited to 1100px, but the hero video must touch both screen edges |
 | Video also starts from a `statusChange` listener in `Hero.js` | Some browsers ignore the first `play()` call |
@@ -118,3 +128,4 @@ Heart tap        --onToggleFavorite--> handleToggleFavorite --> state + AsyncSto
 | 2026-12-04 | First architecture (phase 1) |
 | 2026-12-06 | Dark theme, Logo, FeaturedItem, ConnectionBanner, contact screen, saved cart |
 | 2026-12-06 | v1.2 restyle: full-screen Hero, poster-style theme (thick borders, hard shadows) |
+| 2026-12-06 | Menu and categories load from Supabase; product images remain local |
