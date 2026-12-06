@@ -2,6 +2,7 @@ node_modules/
 dist/
 .expo/
 *.log
+.env.local
 .env*
 !.env.example
 *.pem
